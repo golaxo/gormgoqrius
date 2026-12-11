@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	postgresDriver "gorm.io/driver/postgres"
@@ -35,13 +34,20 @@ func openPostgres(t *testing.T) *gorm.DB {
 		testcontainers.CleanupContainer(t, container)
 	}
 
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatalf("start PostgreSQL container: %v", err)
+	}
 
 	dsn, err := container.ConnectionString(ctx)
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatalf("get PostgreSQL connection string: %v", err)
+	}
 
 	db, err := gorm.Open(postgresDriver.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatalf("open PostgreSQL database: %v", err)
+	}
+
 	closeDB(t, db)
 
 	return db
@@ -51,8 +57,12 @@ func openSQLite(t *testing.T) *gorm.DB {
 	t.Helper()
 
 	dsn := fmt.Sprintf("file:%q?mode=memory&cache=shared", t.Name())
+
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatalf("open SQLite database: %v", err)
+	}
+
 	closeDB(t, db)
 
 	return db
@@ -62,11 +72,13 @@ func closeDB(t *testing.T, db *gorm.DB) {
 	t.Helper()
 
 	sqlDB, err := db.DB()
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatalf("get underlying database: %v", err)
+	}
+
 	t.Cleanup(func() {
-		assertErr := sqlDB.Close()
-		if assertErr != nil {
-			t.Errorf("close database: %v", assertErr)
+		if closeErr := sqlDB.Close(); closeErr != nil {
+			t.Errorf("close database: %v", closeErr)
 		}
 	})
 }

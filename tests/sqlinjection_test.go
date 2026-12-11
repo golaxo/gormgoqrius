@@ -4,9 +4,8 @@ import (
 	"testing"
 
 	"github.com/golaxo/goqrius"
+
 	"github.com/golaxo/gormgoqrius"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestSQLInjection(t *testing.T) {
@@ -34,22 +33,41 @@ func TestSQLInjection(t *testing.T) {
 					t.Parallel()
 
 					db := openDB(t)
-					require.NoError(t, db.AutoMigrate(&User{}))
-					require.NoError(t, db.CreateInBatches(&test.toMigrate, len(test.toMigrate)).Error)
+					if err := db.AutoMigrate(&User{}); err != nil {
+						t.Fatalf("migrate users: %v", err)
+					}
+
+					if err := db.CreateInBatches(&test.toMigrate, len(test.toMigrate)).Error; err != nil {
+						t.Fatalf("insert users: %v", err)
+					}
 
 					e, err := goqrius.Parse(test.input)
-					require.NoError(t, err)
+					if err != nil {
+						t.Fatalf("parse filter: %v", err)
+					}
 
 					whereClause := gormgoqrius.WhereClause(e)
-					require.NotNil(t, whereClause)
+					if whereClause == nil {
+						t.Fatal("expected a non-nil where clause")
+					}
 
 					var actual []*User
-					require.NoError(t, db.Where(whereClause).Debug().Find(&actual).Error)
-					assert.Empty(t, actual)
+					if queryErr := db.Where(whereClause).Debug().Find(&actual).Error; queryErr != nil {
+						t.Fatalf("query users: %v", queryErr)
+					}
+
+					if len(actual) != 0 {
+						t.Errorf("expected no matching users, got %v", actual)
+					}
 
 					var count int64
-					require.NoError(t, db.Model(&User{}).Count(&count).Error)
-					assert.Equal(t, int64(len(test.toMigrate)), count)
+					if countErr := db.Model(&User{}).Count(&count).Error; countErr != nil {
+						t.Fatalf("count users: %v", countErr)
+					}
+
+					if want := int64(len(test.toMigrate)); count != want {
+						t.Errorf("user count = %d, want %d", count, want)
+					}
 				})
 			}
 		})

@@ -5,9 +5,11 @@ import (
 	"testing"
 
 	"github.com/golaxo/goqrius"
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+	"gorm.io/gorm"
+
 	"github.com/golaxo/gormgoqrius"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestDefault(t *testing.T) {
@@ -21,34 +23,55 @@ func TestDefault(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					t.Parallel()
 
-					db := openDB(t)
-					require.NoError(t, db.AutoMigrate(&User{}))
-					require.NoError(t, db.CreateInBatches(&test.ToMigrate, len(test.ToMigrate)).Error)
-
-					e, err := goqrius.Parse(test.Input)
-					require.NoError(t, err)
-
-					whereClause := gormgoqrius.WhereClause(e)
-
-					var actual []*User
-
-					tx := db
-					if whereClause != nil {
-						tx = tx.Where(whereClause)
-					}
-
-					require.NoError(t, tx.Debug().Find(&actual).Error)
-
-					expected := make([]*User, 0, len(test.ToMigrate))
-					for _, user := range test.ToMigrate {
-						if slices.Contains(test.ExpectedIDs, user.ID) {
-							expected = append(expected, user)
-						}
-					}
-
-					assert.ElementsMatch(t, expected, actual)
+					testDefaultScenario(t, openDB, test)
 				})
 			}
 		})
+	}
+}
+
+func testDefaultScenario(t *testing.T, openDB func(*testing.T) *gorm.DB, test DefaultTest) {
+	t.Helper()
+
+	db := openDB(t)
+	if err := db.AutoMigrate(&User{}); err != nil {
+		t.Fatalf("migrate users: %v", err)
+	}
+
+	if err := db.CreateInBatches(&test.ToMigrate, len(test.ToMigrate)).Error; err != nil {
+		t.Fatalf("insert users: %v", err)
+	}
+
+	e, err := goqrius.Parse(test.Input)
+	if err != nil {
+		t.Fatalf("parse filter: %v", err)
+	}
+
+	whereClause := gormgoqrius.WhereClause(e)
+
+	var actual []*User
+
+	tx := db
+	if whereClause != nil {
+		tx = tx.Where(whereClause)
+	}
+
+	if queryErr := tx.Debug().Find(&actual).Error; queryErr != nil {
+		t.Fatalf("query users: %v", queryErr)
+	}
+
+	expected := make([]*User, 0, len(test.ToMigrate))
+	for _, user := range test.ToMigrate {
+		if slices.Contains(test.ExpectedIDs, user.ID) {
+			expected = append(expected, user)
+		}
+	}
+
+	opts := []cmp.Option{
+		cmpopts.EquateEmpty(),
+		cmpopts.SortSlices(func(a, b *User) bool { return a.ID < b.ID }),
+	}
+	if diff := cmp.Diff(expected, actual, opts...); diff != "" {
+		t.Errorf("users mismatch (-want +got):\n%s", diff)
 	}
 }
