@@ -27,4 +27,7 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
       - name: Test
+        env:
+          # The tests module may require a newer Go version than the matrix entry.
+          GOTOOLCHAIN: auto
         run: make test
