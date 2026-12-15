@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.6](https://github.com/golaxo/gormgoqrius/compare/v0.0.5...v0.0.6) (2026-12-15)
+
+
+### Bug Fixes
+
+* allow field mappings ([#38](https://github.com/golaxo/gormgoqrius/issues/38)) ([48a9613](https://github.com/golaxo/gormgoqrius/commit/48a961350ad857076a5eb43fb417aad7a1381473))
+
 ## [0.0.4](https://github.com/golaxo/gormgoqrius/compare/v0.0.3...v0.0.4) (2025-12-14)
 
 
