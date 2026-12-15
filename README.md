@@ -29,5 +29,40 @@ var users []*User
 db.Clauses(whereClause).Find(&users)
 ```
 
+## Column mappings
+
+Use `WhereClauseWithResolver` to map selected filter fields to database columns.
+Return `false` to keep a field's original name. Passing a nil resolver behaves
+like `WhereClause`.
+
+```go
+resolver := func(name string) (clause.Column, bool) {
+    switch name {
+    case "userID":
+        return clause.Column{Name: "user_id"}, true
+    case "organizationName":
+        return clause.Column{Table: "org", Name: "name"}, true
+    default:
+        return clause.Column{}, false
+    }
+}
+
+filter := "userID eq 3 and organizationName ne 'MyOrganization' and name eq 'John'"
+whereClause := gormgoqrius.WhereClauseWithResolver(goqrius.MustParse(filter), resolver)
+
+var users []*User
+db.Table("users").
+    Joins("JOIN organizations AS org ON org.id = users.organization_id").
+    Clauses(whereClause).
+    Find(&users)
+```
+
+Import `gorm.io/gorm/clause` for `clause.Column`. GORM quotes the resolved table
+and column names; comparison values remain parameterized. The library only builds
+the filter expression, so the caller must configure any required joins and aliases.
+
+Unmapped fields are still accepted. A resolver is not a field allowlist;
+applications that restrict filterable fields should validate the AST separately.
+
 [goqrius]: https://github.com/golaxo/goqrius
 [gorm]: https://gorm.io/

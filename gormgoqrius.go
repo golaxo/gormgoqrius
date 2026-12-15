@@ -8,84 +8,68 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// WhereClause transform a goqrius.Expression into a GORM clause.
-// The return value can be null, meaning there was no query.
+// ColumnResolver optionally maps a filter field to a database column.
+// Returning false keeps the original field name.
+type ColumnResolver func(name string) (column clause.Column, handled bool)
+
+// WhereClause transforms a goqrius.Expression into a GORM clause.
+// The return value can be nil, meaning there was no query.
 func WhereClause(e goqrius.Expression) clause.Expression {
-	return toClauseExpression(e)
+	return WhereClauseWithResolver(e, nil)
+}
+
+// WhereClauseWithResolver transforms an expression using optional column mappings.
+// A nil resolver or an unhandled field keeps the original field name.
+// The caller is responsible for any joins needed by resolved columns.
+func WhereClauseWithResolver(e goqrius.Expression, resolver ColumnResolver) clause.Expression {
+	return toClauseExpression(e, resolver)
 }
 
 // toClauseExpression converts a parser.Expression into a GORM clause.Expression
 // supported operations: and, or, not, eq, ne, gt, ge, lt, le.
-//
-//nolint:gocognit,funlen // refactor later.
-func toClauseExpression(e goqrius.Expression) clause.Expression {
+func toClauseExpression(e goqrius.Expression, resolver ColumnResolver) clause.Expression {
 	switch v := e.(type) {
 	case *goqrius.AndExpr:
-		left := toClauseExpression(v.Left)
-		right := toClauseExpression(v.Right)
+		left := toClauseExpression(v.Left, resolver)
+		right := toClauseExpression(v.Right, resolver)
 
 		return clause.And(left, right)
 	case *goqrius.OrExpr:
-		left := toClauseExpression(v.Left)
-		right := toClauseExpression(v.Right)
+		left := toClauseExpression(v.Left, resolver)
+		right := toClauseExpression(v.Right, resolver)
 
 		return clause.Or(left, right)
 	case *goqrius.FilterExpr:
+		col, val, ok := splitComparisonSides(v.Left, v.Right, resolver)
+		if !ok {
+			return nil
+		}
+
 		switch v.Operator {
 		case goqrius.Eq:
-			col, val, ok := splitComparisonSides(v.Left, v.Right)
-			if ok {
-				return clause.Eq{Column: col, Value: val}
-			}
-
-			return nil
+			return clause.Eq{Column: col, Value: val}
 		case goqrius.NotEq:
-			col, val, ok := splitComparisonSides(v.Left, v.Right)
-			if ok {
-				return clause.Neq{Column: col, Value: val}
-			}
-
-			return nil
+			return clause.Neq{Column: col, Value: val}
 		case goqrius.GreaterThan:
-			col, val, ok := splitComparisonSides(v.Left, v.Right)
-			if ok {
-				return clause.Gt{Column: col, Value: val}
-			}
-
-			return nil
+			return clause.Gt{Column: col, Value: val}
 		case goqrius.GreaterThanOrEqual:
-			col, val, ok := splitComparisonSides(v.Left, v.Right)
-			if ok {
-				return clause.Gte{Column: col, Value: val}
-			}
-
-			return nil
+			return clause.Gte{Column: col, Value: val}
 		case goqrius.LessThan:
-			col, val, ok := splitComparisonSides(v.Left, v.Right)
-			if ok {
-				return clause.Lt{Column: col, Value: val}
-			}
-
-			return nil
+			return clause.Lt{Column: col, Value: val}
 		case goqrius.LessThanOrEqual:
-			col, val, ok := splitComparisonSides(v.Left, v.Right)
-			if ok {
-				return clause.Lte{Column: col, Value: val}
-			}
-
-			return nil
+			return clause.Lte{Column: col, Value: val}
 		default:
 			return nil
 		}
 	case *goqrius.NotExpr:
-		inner := toClauseExpression(v.Right)
+		inner := toClauseExpression(v.Right, resolver)
 		if inner == nil {
 			return nil
 		}
 
 		return clause.Not(inner)
 	case *goqrius.Identifier:
-		return clause.Expr{SQL: "?", Vars: []any{clause.Column{Name: v.Value}}}
+		return clause.Expr{SQL: "?", Vars: []any{resolveColumn(v.Value, resolver)}}
 	case *goqrius.IntegerLiteral:
 		return clause.Expr{SQL: "?", Vars: []any{parseInt(v.Value)}}
 	case *goqrius.StringLiteral:
@@ -97,9 +81,23 @@ func toClauseExpression(e goqrius.Expression) clause.Expression {
 	}
 }
 
+func resolveColumn(name string, resolver ColumnResolver) clause.Column {
+	if resolver != nil {
+		if column, handled := resolver(name); handled {
+			return column
+		}
+	}
+
+	return clause.Column{Name: name}
+}
+
 //nolint:nonamedreturns // named returns make sense here
-func splitComparisonSides(lid *goqrius.Identifier, right goqrius.Value) (column, value any, ok bool) {
-	column = clause.Column{Name: lid.Value}
+func splitComparisonSides(
+	lid *goqrius.Identifier,
+	right goqrius.Value,
+	resolver ColumnResolver,
+) (column, value any, ok bool) {
+	column = resolveColumn(lid.Value, resolver)
 	// Right can be int, string or null
 	switch rv := right.(type) {
 	case *goqrius.IntegerLiteral:
