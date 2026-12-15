@@ -5,7 +5,7 @@ go 1.26.0
 replace github.com/golaxo/gormgoqrius => ../
 
 require (
-	github.com/golaxo/goqrius v0.0.5
+	github.com/golaxo/goqrius v0.0.9
 	github.com/golaxo/gormgoqrius v0.0.3
 	github.com/google/go-cmp v0.7.0
 	github.com/testcontainers/testcontainers-go v0.45.0
